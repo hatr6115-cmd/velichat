@@ -50,6 +50,7 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
   const [isMicMuted, setIsMicMuted] = useState(false);
   const [isCamOff, setIsCamOff] = useState(false);
   const [isSwitchingToVideo, setIsSwitchingToVideo] = useState(false);
+  const [isStarting, setIsStarting] = useState(false);
   const [callError, setCallError] = useState<string | null>(null);
 
   const localRef = useRef<MediaStream | null>(null);
@@ -73,6 +74,7 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
   const endedCallKeyRef = useRef<string | null>(null);
   const roomCallPresentRef = useRef(Boolean(room?.call));
   const roomCallKeyRef = useRef<string | null>(room?.call ? `${room.call.initiatorId}:${room.call.startedAt}` : null);
+  const startingRef = useRef(false);
   const missingCallTimerRef = useRef<number | undefined>(undefined);
   const sessionKeyRef = useRef(session ? `${session.roomId}:${session.memberId}` : null);
   roomCallPresentRef.current = Boolean(room?.call);
@@ -244,13 +246,21 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
 
   const attachLocalTracks = useCallback(async (pc: RTCPeerConnection, stream: MediaStream) => {
     for (const track of stream.getTracks()) {
-      const existingSender = pc.getTransceivers()
-        .find((transceiver) => transceiver.receiver.track?.kind === track.kind && !transceiver.sender.track)
-        ?.sender;
+      const transceiver = pc
+        .getTransceivers()
+        .find((item) => item.receiver.track.kind === track.kind && !item.sender.track);
       let sender: RTCRtpSender | undefined;
-      if (existingSender) {
-        await existingSender.replaceTrack(track);
-        sender = existingSender;
+      if (transceiver) {
+        // A transceiver created by the remote offer starts out receiving only.
+        // replaceTrack() attaches the track but never changes the direction, so
+        // the answer would still be recvonly: our camera/mic would never be
+        // transmitted and the caller would wait on "Connecting stream…" forever.
+        // Flip the direction before the answer is created.
+        if (transceiver.direction === "recvonly" || transceiver.direction === "inactive") {
+          transceiver.direction = "sendrecv";
+        }
+        if (transceiver.sender.track?.id !== track.id) await transceiver.sender.replaceTrack(track);
+        sender = transceiver.sender;
       } else if (!pc.getSenders().some((item) => item.track?.id === track.id)) {
         sender = pc.addTrack(track, stream);
       }
@@ -455,7 +465,11 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
   }, [cleanup, getMedia, joinCall, loadIceServers, room, session]);
 
   const start = useCallback(async (kind: CallKind) => {
-    if (!session || !room || room.participantCount < 2 || isInCall) return;
+    if (!session || !room || room.participantCount < 2 || isInCall || startingRef.current) return;
+    // Guarded synchronously: awaiting getUserMedia leaves a window where a
+    // second tap would start a competing call and request the camera twice.
+    startingRef.current = true;
+    setIsStarting(true);
     cleanup();
     setCallError(null);
     try {
@@ -472,6 +486,9 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
       const message = error instanceof Error ? error.message : "Unable to start the call. Check microphone and camera permissions.";
       cleanup();
       setCallError(message);
+    } finally {
+      startingRef.current = false;
+      setIsStarting(false);
     }
   }, [cleanup, getMedia, isInCall, loadIceServers, room, session, startCall]);
 
@@ -813,6 +830,7 @@ export function useMeshCall(session: Session | null, room: RoomSnapshot | null |
     isMicMuted,
     isCamOff,
     isSwitchingToVideo,
+    isStarting,
     start,
     switchToVideo,
     accept,

@@ -443,7 +443,7 @@ export default function Home() {
 
   const {
     isInCall, isInitiator, callKind, callStatus, localStream, remoteStreams, callError,
-    isMicMuted, isCamOff, isSwitchingToVideo, start: startCall, switchToVideo,
+    isMicMuted, isCamOff, isSwitchingToVideo, isStarting: isCallStarting, start: startCall, switchToVideo,
     accept: acceptCall, reject: rejectCall, hangup: hangupCall, toggleMic, toggleCam,
   } = useMeshCall(session ? { roomId: session.roomId, inviteToken: session.inviteToken, memberId: session.memberId } : null, room);
 
@@ -1198,8 +1198,9 @@ export default function Home() {
               <>
                 <button
                   type="button"
-                  onClick={() => startCall("audio")}
-                  disabled={!isOnline || isInCall || Boolean(room?.call)}
+                  onClick={() => void startCall("audio")}
+                  disabled={!isOnline || isInCall || isCallStarting || Boolean(room?.call)}
+                  aria-busy={isCallStarting}
                   title="Start one-to-one voice call"
                   aria-label="Start one-to-one voice call"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-35 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-blue-400"
@@ -1208,8 +1209,9 @@ export default function Home() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => startCall("video")}
-                  disabled={!isOnline || isInCall || Boolean(room?.call)}
+                  onClick={() => void startCall("video")}
+                  disabled={!isOnline || isInCall || isCallStarting || Boolean(room?.call)}
+                  aria-busy={isCallStarting}
                   title="Start one-to-one video call"
                   aria-label="Start one-to-one video call"
                   className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-35 dark:text-zinc-300 dark:hover:bg-zinc-800 dark:hover:text-blue-400"
